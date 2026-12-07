@@ -31,6 +31,9 @@
   button.spin:disabled { opacity: .6; cursor: default; }
   label.sound { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 15px; cursor: pointer; }
   .result { margin-top: 18px; min-height: 28px; font-size: 20px; font-weight: 800; text-align: center; color: #b4441a; }
+  .status { font-size: 15px; font-weight: 700; color: #fdf6ea; }
+  .note { margin: 12px 0 0; font-size: 14px; line-height: 1.6; color: #7a5a62; }
+  .note.warn { color: #b4441a; font-weight: 700; }
   footer { border-top: 1px solid rgba(255,255,255,.15); padding: 20px 0 40px; font-size: 14px; line-height: 1.7; color: rgba(255,255,255,.85); }
   @media (max-width: 640px) { h1 { font-size: 40px; } main { gap: 28px; padding: 28px 0; } }
 </style>
@@ -39,6 +42,7 @@
 <div class="wrap">
   <header>
     <img class="logo" src="cgn-logo.png" alt="CGN">
+    <div class="status" id="status"></div>
   </header>
 
   <main>
@@ -54,17 +58,22 @@
         <span class="chip pretzel">프레즐 세트 5장</span>
       </div>
       <p class="desc">연말 공동 나눔 캠페인 탐앤탐스가 후원하는 나의 땡스는 어떤것일까요? 돌림판을 돌려 보세요.</p>
-      <button class="spin" id="spinBtn">돌림판 돌리기</button>
+      <button class="spin" id="spinBtn">돌림판 미리 체험하기</button>
       <label class="sound"><input type="checkbox" id="soundOn" checked> 음성 안내와 효과음 켜기</label>
+      <p class="note" id="note">체험용 돌림판입니다. 실제 쿠폰은 개인 참여 링크에서만 뽑을 수 있습니다.</p>
       <div class="result" id="result" aria-live="polite"></div>
     </div>
   </main>
 
   <footer>
-    한 사람에 한 장 · 연말 공동 나눔 캠페인
+    한 사람에 한 장 · 23명 참여 시 자동 마감<br>
+    당첨 쿠폰은 개인 참여 링크를 다시 열어 확인해 주세요.
   </footer>
 </div>
 
+<script src="firebase-config.js?v=1"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 <script>
 /* ---------- 돌림판 그리기 ---------- */
 const SEG = 8;                       // 8칸: 짝수 칸 프레즐, 홀수 칸 커피
@@ -222,43 +231,154 @@ function announce(isPretzel) {
 /* ---------- 돌리기 ---------- */
 let rot = 0, spinning = false;
 const btn = document.getElementById('spinBtn'), resultEl = document.getElementById('result');
+const noteEl = document.getElementById('note'), statusEl = document.getElementById('status');
 
-btn.addEventListener('click', () => {
-  if (spinning) return;
-  spinning = true; btn.disabled = true; resultEl.textContent = '';
-  audio();
-  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance('')); // 모바일 음성 준비
-
-  const isPretzel = Math.random() < 5 / 23;                 // 쿠폰 수량 비율(커피 18 : 프레즐 5)
+function setRot(r) {
+  rot = r;
+  rotor.setAttribute('transform', `rotate(${rot} ${C} ${C})`);
+  icons.forEach(([g, x, y]) => g.setAttribute('transform', `translate(${x} ${y}) rotate(${-rot})`));
+}
+function targetFor(isPretzel, from, turns, jitterDeg) {
   const choices = [...Array(SEG).keys()].filter(i => (i % 2 === 0) === isPretzel);
   const idx = choices[Math.floor(Math.random() * choices.length)];
-  const jitter = (Math.random() - 0.5) * 30;
-  const start = rot;
-  const target = start + 360 * 6 + ((((-idx * 45 - start) % 360) + 360) % 360) + jitter;
-  const dur = 5200, t0 = performance.now();
-  let lastSeg = Math.floor((start + 22.5) / 45);
-
-  function frame(now) {
-    const p = Math.min(1, (now - t0) / dur);
-    const e = 1 - Math.pow(1 - p, 4);
-    rot = start + (target - start) * e;
-    rotor.setAttribute('transform', `rotate(${rot} ${C} ${C})`);
-    icons.forEach(([g, x, y]) => g.setAttribute('transform', `translate(${x} ${y}) rotate(${-rot})`));
-    const seg = Math.floor((rot + 22.5) / 45);
-    if (seg !== lastSeg) { lastSeg = seg; tick(); }
-    if (p < 1) requestAnimationFrame(frame);
-    else finish(isPretzel);
-  }
-  requestAnimationFrame(frame);
-});
-
-async function finish(isPretzel) {
-  const name = isPretzel ? '프레즐 세트' : '커피';
-  resultEl.textContent = `${name} 당첨!`;
+  return from + 360 * turns + ((((-idx * 45 - from) % 360) + 360) % 360) + jitterDeg;
+}
+function spinTo(isPretzel) {
+  return new Promise(res => {
+    const start = rot;
+    const target = targetFor(isPretzel, start, 6, (Math.random() - 0.5) * 30);
+    const dur = 5200, t0 = performance.now();
+    let lastSeg = Math.floor((start + 22.5) / 45);
+    function frame(now) {
+      const p = Math.min(1, (now - t0) / dur);
+      setRot(start + (target - start) * (1 - Math.pow(1 - p, 4)));
+      const seg = Math.floor((rot + 22.5) / 45);
+      if (seg !== lastSeg) { lastSeg = seg; tick(); }
+      if (p < 1) requestAnimationFrame(frame); else res();
+    }
+    requestAnimationFrame(frame);
+  });
+}
+function prepareSound() {
+  audio();
+  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance('')); // 모바일 음성 준비
+}
+async function celebrate(isPretzel) {
+  resultEl.textContent = `${isPretzel ? '프레즐 세트' : '커피'} 당첨!`;
   await playHen();
   announce(isPretzel);
-  spinning = false; btn.disabled = false;
 }
+
+/* ---------- 참여 방식 ----------
+   주소에 ?t=개인코드 가 있으면 실제 추첨(한 번만), 없으면 직원 체험용(쿠폰 없음) */
+const TOKEN = (new URLSearchParams(location.search).get('t') || '').trim();
+const PERSONAL = /^[A-Za-z0-9]{8,40}$/.test(TOKEN);
+let db = null, stock = null, myPrize = null, tokenOk = false, loaded = false;
+
+function done() { return stock && stock.total ? stock.total - (stock.coffee || 0) - (stock.pretzel || 0) : 0; }
+function ended() { return !!(stock && stock.total && (stock.coffee || 0) + (stock.pretzel || 0) <= 0); }
+function render() {
+  if (stock && stock.total) {
+    statusEl.textContent = ended() ? `추첨 마감 · ${done()} / ${stock.total}명` : `참여 완료 · ${done()} / ${stock.total}명`;
+  }
+  if (!PERSONAL) {
+    noteEl.className = 'note';
+    noteEl.textContent = ended()
+      ? '추첨은 마감되었습니다. 돌림판은 계속 체험해 볼 수 있습니다.'
+      : '체험용 돌림판입니다. 실제 쿠폰은 개인 참여 링크에서만 뽑을 수 있습니다.';
+    return;
+  }
+  if (spinning) return;
+  if (!loaded) { btn.disabled = true; btn.textContent = '불러오는 중…'; noteEl.textContent = ''; return; }
+  if (!tokenOk) {
+    btn.disabled = true; btn.textContent = '참여할 수 없는 링크';
+    noteEl.className = 'note warn'; noteEl.textContent = '유효하지 않은 참여 링크입니다. 받은 링크 주소를 다시 확인해 주세요.';
+  } else if (myPrize) {
+    btn.disabled = true; btn.textContent = '참여 완료';
+    noteEl.className = 'note'; noteEl.textContent = '이미 참여하셨습니다. 쿠폰은 담당자가 전달해 드립니다.';
+    resultEl.textContent = `${myPrize === 'pretzel' ? '프레즐 세트' : '커피'} 당첨!`;
+  } else if (ended()) {
+    btn.disabled = true; btn.textContent = '추첨 마감';
+    noteEl.className = 'note warn'; noteEl.textContent = '23장의 쿠폰이 모두 나가 추첨이 마감되었습니다.';
+  } else {
+    btn.disabled = false; btn.textContent = '내 쿠폰 뽑기';
+    noteEl.className = 'note'; noteEl.textContent = '개인 참여 링크입니다. 한 번만 돌릴 수 있습니다.';
+  }
+}
+
+// 남은 쿠폰에서 하나를 뽑아 저장합니다. 동시에 누른 사람이 있으면 다시 시도합니다.
+async function drawCoupon() {
+  for (let i = 0; i < 8; i++) {
+    const s = (await db.ref('thanksWheel/stock').get()).val();
+    if (!s || (s.coffee || 0) + (s.pretzel || 0) <= 0) return null;
+    const prize = Math.random() * (s.coffee + s.pretzel) < s.pretzel ? 'pretzel' : 'coffee';
+    const upd = {};
+    upd['entries/' + TOKEN] = { prize, at: firebase.database.ServerValue.TIMESTAMP };
+    upd['stock/' + prize] = s[prize] - 1;
+    upd['stock/last'] = TOKEN;
+    try {
+      await db.ref('thanksWheel').update(upd);
+      return prize;
+    } catch (e) {
+      const mine = (await db.ref('thanksWheel/entries/' + TOKEN).get()).val();
+      if (mine) return mine.prize;
+      await new Promise(r => setTimeout(r, 300 + Math.random() * 700));
+    }
+  }
+  throw new Error('draw failed');
+}
+
+btn.addEventListener('click', async () => {
+  if (spinning) return;
+  prepareSound();
+  resultEl.textContent = '';
+  if (!PERSONAL) {                                   // 체험: 쿠폰 수량 비율대로 무작위
+    spinning = true; btn.disabled = true;
+    const isPretzel = Math.random() < 5 / 23;
+    await spinTo(isPretzel);
+    await celebrate(isPretzel);
+    spinning = false; btn.disabled = false;
+    return;
+  }
+  if (!tokenOk || myPrize || ended()) return;
+  spinning = true; btn.disabled = true; btn.textContent = '돌리는 중…';
+  let prize;
+  try {
+    prize = await drawCoupon();
+  } catch (e) {
+    spinning = false;
+    noteEl.className = 'note warn'; noteEl.textContent = '연결이 원활하지 않습니다. 잠시 후 다시 눌러 주세요.';
+    btn.disabled = false; btn.textContent = '내 쿠폰 뽑기';
+    return;
+  }
+  if (!prize) { spinning = false; render(); return; }
+  myPrize = prize;
+  await spinTo(prize === 'pretzel');
+  await celebrate(prize === 'pretzel');
+  spinning = false;
+  render();
+});
+
+function startFirebase() {
+  try {
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db = firebase.database();
+  } catch (e) { loaded = true; render(); return; }
+  db.ref('thanksWheel/stock').on('value', s => { stock = s.val(); render(); });
+  if (!PERSONAL) { loaded = true; render(); return; }
+  Promise.all([
+    db.ref('thanksWheel/tokens/' + TOKEN).get(),
+    db.ref('thanksWheel/entries/' + TOKEN).get()
+  ]).then(([t, e]) => {
+    tokenOk = t.exists();
+    const v = e.val();
+    if (v) { myPrize = v.prize; setRot(targetFor(v.prize === 'pretzel', 0, 0, 0)); }
+    loaded = true; render();
+  }).catch(() => { loaded = true; render(); });
+}
+if (PERSONAL) render();
+if (typeof firebase !== 'undefined' && typeof FIREBASE_CONFIG !== 'undefined') startFirebase();
+else if (PERSONAL) { loaded = true; render(); }
 </script>
 </body>
 </html>

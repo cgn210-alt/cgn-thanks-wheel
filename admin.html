@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CGN 빙글빙글, 나의 땡스! 관리자</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f6f1ea; color: #3a1a24; font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: #7a5a62; margin: 0 0 20px; font-size: 14px; }
+  .box { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .btn { border: 0; border-radius: 8px; padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit; background: #e9e1d6; color: #3a1a24; }
+  .btn.pri { background: #1f4d3a; color: #fff; }
+  .btn.danger { background: #fbe3e0; color: #a3271c; }
+  .btn.sm { padding: 5px 10px; font-size: 13px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; }
+  .stat { flex: 1; min-width: 130px; background: #f6f1ea; border-radius: 10px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 26px; }
+  .stat span { font-size: 13px; color: #7a5a62; }
+  textarea { width: 100%; min-height: 160px; font: 14px/1.6 inherit; font-family: inherit; padding: 10px; border: 1px solid #d9cfc3; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 6px; border-bottom: 1px solid #eee4d8; text-align: left; vertical-align: middle; }
+  th { background: #f6f1ea; font-size: 13px; }
+  td.link { font-size: 12px; color: #7a5a62; word-break: break-all; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .tag.coffee { background: #e3efe7; color: #1f4d3a; }
+  .tag.pretzel { background: #f6e3cf; color: #7a3f12; }
+  .tag.wait { background: #eee; color: #888; }
+  .msg { margin-top: 10px; font-size: 14px; }
+  .msg.err { color: #a3271c; }
+  .msg.ok { color: #1f4d3a; }
+  code.embed { display: block; white-space: pre-wrap; word-break: break-all; background: #f6f1ea; padding: 12px; border-radius: 8px; font-size: 13px; }
+  .hide { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>빙글빙글, 나의 땡스! 관리자</h1>
+  <p class="sub">참여 링크를 만들고 추첨 현황을 확인합니다.</p>
+
+  <div class="box" id="loginBox">
+    <p>마스터 계정(구글)으로 로그인해야 합니다.</p>
+    <button class="btn pri" onclick="signIn()">구글 계정으로 로그인</button>
+    <div class="msg err" id="loginMsg"></div>
+  </div>
+
+  <div id="main" class="hide">
+    <div class="box">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">추첨 현황</h2>
+        <span><span id="who"></span> <button class="btn sm" onclick="firebase.auth().signOut()">로그아웃</button></span>
+      </div>
+      <div class="stats" style="margin-top:12px">
+        <div class="stat"><b id="sDone">-</b><span>참여 완료</span></div>
+        <div class="stat"><b id="sCoffee">-</b><span>남은 커피</span></div>
+        <div class="stat"><b id="sPretzel">-</b><span>남은 프레즐 세트</span></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="initBtn" onclick="resetDraw()">추첨 준비 (커피 18 · 프레즐 5)</button>
+      </div>
+      <div class="msg" id="stockMsg"></div>
+    </div>
+
+    <div class="box">
+      <h2>참여자 명단 · 개인 참여 링크</h2>
+      <p class="sub" style="margin-bottom:10px">한 줄에 한 사람씩 "이름 소속" 또는 엑셀에서 복사한 "이름[탭]소속"으로 붙여 넣으세요. 이미 링크가 있는 사람(이름·소속이 같은 경우)은 건너뜁니다.</p>
+      <textarea id="namesInput" placeholder="홍길동	인사팀"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn pri" onclick="makeLinks()">참여 링크 만들기</button>
+        <button class="btn" onclick="copyAll()">링크 전체 복사 (엑셀용)</button>
+      </div>
+      <div class="msg" id="namesMsg"></div>
+      <div style="overflow-x:auto; margin-top:14px">
+        <table>
+          <thead><tr><th>번호</th><th>이름</th><th>소속</th><th>결과</th><th>개인 참여 링크</th><th></th></tr></thead>
+          <tbody id="list"><tr><td colspan="6">불러오는 중…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="box">
+      <h2>게시판에 올릴 코드 (직원 체험용)</h2>
+      <p class="sub" style="margin-bottom:10px">게시판에는 아래 코드를 넣습니다. 체험만 할 수 있고, 쿠폰은 뽑히지 않습니다.</p>
+      <code class="embed" id="embed"></code>
+      <div class="row" style="margin-top:10px"><button class="btn" onclick="copyText(document.getElementById('embed').textContent, '게시판 코드를 복사했습니다.')">코드 복사</button></div>
+    </div>
+  </div>
+</div>
+
+<script src="firebase-config.js?v=1"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script>
+var db, names = {}, entries = {}, stock = null;
+var BASE = location.origin + location.pathname.replace(/admin\.html$/, '');
+var TOTAL = { coffee: 18, pretzel: 5 };
+
+function lc(s) { return (s || '').toLowerCase(); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function linkOf(t) { return BASE + '?t=' + t; }
+function msg(id, text, cls) { var e = document.getElementById(id); e.textContent = text || ''; e.className = 'msg ' + (cls || ''); }
+function newToken() {
+  var abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', a = new Uint32Array(14), s = '';
+  crypto.getRandomValues(a);
+  for (var i = 0; i < a.length; i++) s += abc[a[i] % abc.length];
+  return s;
+}
+function copyText(text, okText) {
+  navigator.clipboard.writeText(text).then(function () { alert(okText); }, function () { prompt('아래 내용을 복사해 주세요.', text); });
+}
+
+document.getElementById('embed').textContent =
+  '<iframe\n  src="' + BASE + '?view=board"\n  title="빙글빙글, 나의 땡스!"\n  width="100%"\n  height="780"\n  style="display:block; border:0; border-radius:16px;">\n</iframe>';
+
+firebase.initializeApp(FIREBASE_CONFIG);
+db = firebase.database();
+
+function signIn() {
+  var p = new firebase.auth.GoogleAuthProvider();
+  p.setCustomParameters({ prompt: 'select_account' });
+  firebase.auth().signInWithPopup(p).catch(function (e) {
+    if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment') firebase.auth().signInWithRedirect(p);
+    else msg('loginMsg', '로그인하지 못했습니다: ' + e.message, 'err');
+  });
+}
+
+var subscribed = false;
+firebase.auth().onAuthStateChanged(function (u) {
+  if (!u) {
+    document.getElementById('loginBox').classList.remove('hide');
+    document.getElementById('main').classList.add('hide');
+    return;
+  }
+  if (lc(u.email) !== lc(MASTER_EMAIL)) {
+    msg('loginMsg', u.email + ' 계정은 관리 권한이 없습니다. 마스터 계정으로 로그인해 주세요.', 'err');
+    firebase.auth().signOut();
+    return;
+  }
+  document.getElementById('who').textContent = u.email;
+  document.getElementById('loginBox').classList.add('hide');
+  document.getElementById('main').classList.remove('hide');
+  if (subscribed) return;
+  subscribed = true;
+  db.ref('thanksWheel/stock').on('value', function (s) { stock = s.val(); renderStock(); });
+  db.ref('thanksWheel/names').on('value', function (s) { names = s.val() || {}; renderList(); });
+  db.ref('thanksWheel/entries').on('value', function (s) { entries = s.val() || {}; renderList(); });
+});
+
+function renderStock() {
+  if (!stock || !stock.total) {
+    ['sDone', 'sCoffee', 'sPretzel'].forEach(function (id) { document.getElementById(id).textContent = '-'; });
+    document.getElementById('initBtn').textContent = '추첨 준비 (커피 18 · 프레즐 5)';
+    msg('stockMsg', '아직 추첨 준비 전입니다. 버튼을 눌러 쿠폰 수량을 넣어 주세요.', 'err');
+    return;
+  }
+  var done = stock.total - (stock.coffee || 0) - (stock.pretzel || 0);
+  document.getElementById('sDone').textContent = done + ' / ' + stock.total;
+  document.getElementById('sCoffee').textContent = (stock.coffee || 0) + ' / ' + TOTAL.coffee;
+  document.getElementById('sPretzel').textContent = (stock.pretzel || 0) + ' / ' + TOTAL.pretzel;
+  document.getElementById('initBtn').textContent = '처음부터 다시 (참여 기록 모두 지움)';
+  msg('stockMsg', done >= stock.total ? '모든 쿠폰이 나가 추첨이 마감되었습니다.' : '', 'ok');
+}
+
+function sortedTokens() {
+  return Object.keys(names).sort(function (a, b) { return (names[a].n || 0) - (names[b].n || 0); });
+}
+function renderList() {
+  var ts = sortedTokens(), h = '';
+  if (!ts.length) h = '<tr><td colspan="6">아직 참여 링크가 없습니다.</td></tr>';
+  ts.forEach(function (t, i) {
+    var p = names[t], e = entries[t];
+    var res = e ? '<span class="tag ' + e.prize + '">' + (e.prize === 'pretzel' ? '프레즐 세트' : '커피') + '</span> <span style="font-size:12px;color:#7a5a62">' + new Date(e.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) + '</span>' : '<span class="tag wait">미참여</span>';
+    h += '<tr><td>' + (i + 1) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.team) + '</td><td>' + res + '</td>' +
+      '<td class="link">' + esc(linkOf(t)) + '</td>' +
+      '<td style="white-space:nowrap"><button class="btn sm" onclick="copyText(\'' + linkOf(t) + '\', \'' + esc(p.name) + '님 링크를 복사했습니다.\')">복사</button> ' +
+      (e ? '' : '<button class="btn sm danger" onclick="removeLink(\'' + t + '\')">삭제</button>') + '</td></tr>';
+  });
+  document.getElementById('list').innerHTML = h;
+}
+
+function makeLinks() {
+  var lines = document.getElementById('namesInput').value.split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+  if (!lines.length) { msg('namesMsg', '명단을 붙여 넣어 주세요.', 'err'); return; }
+  var have = {}, maxN = 0;
+  Object.keys(names).forEach(function (t) { have[names[t].name + '|' + names[t].team] = 1; maxN = Math.max(maxN, names[t].n || 0); });
+  var upd = {}, added = 0, skipped = 0;
+  lines.forEach(function (l) {
+    var parts = l.indexOf('\t') >= 0 ? l.split('\t') : l.split(/\s+/);
+    parts = parts.map(function (s) { return s.trim(); }).filter(Boolean);
+    if (/^\d+$/.test(parts[0])) parts.shift();                  // 맨 앞 번호는 건너뜀
+    var name = parts.shift() || '', team = parts.join(' ');
+    if (!name || have[name + '|' + team]) { skipped++; return; }
+    have[name + '|' + team] = 1;
+    var t = newToken();
+    upd['names/' + t] = { n: ++maxN, name: name, team: team };
+    upd['tokens/' + t] = true;
+    added++;
+  });
+  if (!added) { msg('namesMsg', '새로 만들 사람이 없습니다. (건너뜀 ' + skipped + '명)', 'err'); return; }
+  db.ref('thanksWheel').update(upd).then(function () {
+    msg('namesMsg', added + '명의 참여 링크를 만들었습니다.' + (skipped ? ' (이미 있는 ' + skipped + '명 건너뜀)' : ''), 'ok');
+    document.getElementById('namesInput').value = '';
+  }, function (e) { msg('namesMsg', '저장하지 못했습니다: ' + e.message, 'err'); });
+}
+
+function removeLink(t) {
+  var p = names[t];
+  if (!confirm(p.name + '(' + p.team + ')님의 참여 링크를 삭제할까요? 이 링크로는 더 이상 참여할 수 없습니다.')) return;
+  var upd = {}; upd['names/' + t] = null; upd['tokens/' + t] = null;
+  db.ref('thanksWheel').update(upd);
+}
+
+function copyAll() {
+  var ts = sortedTokens();
+  if (!ts.length) { msg('namesMsg', '복사할 링크가 없습니다.', 'err'); return; }
+  var rows = ['번호\t이름\t소속\t개인 참여 링크'];
+  ts.forEach(function (t, i) { rows.push((i + 1) + '\t' + names[t].name + '\t' + names[t].team + '\t' + linkOf(t)); });
+  copyText(rows.join('\n'), ts.length + '명의 링크를 복사했습니다. 엑셀에 붙여 넣으세요.');
+}
+
+function resetDraw() {
+  var first = !stock || !stock.total;
+  if (!first && !confirm('참여 기록을 모두 지우고 쿠폰 수량을 처음(커피 18 · 프레즐 5)으로 되돌릴까요?\n참여 링크는 그대로 남습니다. 되돌릴 수 없습니다.')) return;
+  var upd = { entries: null, stock: { total: TOTAL.coffee + TOTAL.pretzel, coffee: TOTAL.coffee, pretzel: TOTAL.pretzel } };
+  db.ref('thanksWheel').update(upd).then(function () { msg('stockMsg', '추첨을 준비했습니다.', 'ok'); },
+    function (e) { msg('stockMsg', '저장하지 못했습니다: ' + e.message, 'err'); });
+}
+</script>
+</body>
+</html>
