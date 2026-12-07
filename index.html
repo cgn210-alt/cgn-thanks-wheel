@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CGN 빙글빙글, 나의 땡스!</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    background: radial-gradient(circle at 20% 20%, #5a2433, #3f1a25 70%);
+    color: #fff; font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 24px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; border-bottom: 1px solid rgba(255,255,255,.15); }
+  .logo { height: 30px; width: auto; display: block; }
+  main { display: flex; gap: 48px; align-items: center; justify-content: center; padding: 44px 0; flex-wrap: wrap; }
+  .wheel-box { position: relative; width: 380px; max-width: 88vw; }
+  .wheel-box svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 12px 24px rgba(0,0,0,.35)); }
+  .pointer { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); width: 0; height: 0;
+    border-left: 14px solid transparent; border-right: 14px solid transparent; border-top: 32px solid #e9b85c; z-index: 2;
+    filter: drop-shadow(0 2px 2px rgba(0,0,0,.3)); }
+  .card { background: #fdf6ea; color: #4a1d2a; border-radius: 18px; padding: 34px 30px; width: 360px; max-width: 100%; }
+  h1 { margin: 0 0 18px; font-size: 50px; line-height: 1.15; letter-spacing: -2px; }
+  .chips { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+  .chip { font-size: 14px; font-weight: 700; padding: 6px 12px; border-radius: 999px; }
+  .chip.coffee { background: #e3efe7; color: #1f4d3a; }
+  .chip.pretzel { background: #f6e3cf; color: #7a3f12; }
+  .desc { line-height: 1.65; margin: 0 0 22px; }
+  button.spin { width: 100%; padding: 14px; border: 0; border-radius: 8px; background: #1f4d3a; color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; font-family: inherit; }
+  button.spin:disabled { opacity: .6; cursor: default; }
+  label.sound { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 15px; cursor: pointer; }
+  .result { margin-top: 18px; min-height: 28px; font-size: 20px; font-weight: 800; text-align: center; color: #b4441a; }
+  footer { border-top: 1px solid rgba(255,255,255,.15); padding: 20px 0 40px; font-size: 14px; line-height: 1.7; color: rgba(255,255,255,.85); }
+  @media (max-width: 640px) { h1 { font-size: 40px; } main { gap: 28px; padding: 28px 0; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img class="logo" src="cgn-logo.png" alt="CGN">
+  </header>
+
+  <main>
+    <div class="wheel-box">
+      <div class="pointer"></div>
+      <svg id="wheel" viewBox="0 0 400 400" aria-label="돌림판"></svg>
+    </div>
+
+    <div class="card">
+      <h1>빙글빙글,<br>나의 땡스!</h1>
+      <div class="chips">
+        <span class="chip coffee">커피 18장</span>
+        <span class="chip pretzel">프레즐 세트 5장</span>
+      </div>
+      <p class="desc">연말 공동 나눔 캠페인 탐앤탐스가 후원하는 나의 땡스는 어떤것일까요? 돌림판을 돌려 보세요.</p>
+      <button class="spin" id="spinBtn">돌림판 돌리기</button>
+      <label class="sound"><input type="checkbox" id="soundOn" checked> 음성 안내와 효과음 켜기</label>
+      <div class="result" id="result" aria-live="polite"></div>
+    </div>
+  </main>
+
+  <footer>
+    한 사람에 한 장 · 연말 공동 나눔 캠페인
+  </footer>
+</div>
+
+<script>
+/* ---------- 돌림판 그리기 ---------- */
+const SEG = 8;                       // 8칸: 짝수 칸 프레즐, 홀수 칸 커피
+const svg = document.getElementById('wheel');
+const NS = 'http://www.w3.org/2000/svg';
+const C = 200, R = 182;
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  (parent || svg).appendChild(e);
+  return e;
+}
+function pt(r, deg) {
+  const a = (deg - 90) * Math.PI / 180;
+  return [C + r * Math.cos(a), C + r * Math.sin(a)];
+}
+
+el('circle', { cx: C, cy: C, r: 198, fill: '#7a3a45' });
+el('circle', { cx: C, cy: C, r: 192, fill: '#f6ead2' });
+const rotor = el('g', {});
+
+// 사진에 그림자를 넣어 입체감 있게
+const defs = el('defs', {});
+defs.innerHTML = `
+  <filter id="fShadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#2a1208" flood-opacity=".45"/></filter>
+  <clipPath id="clipLogo"><circle cx="${C}" cy="${C}" r="44"/></clipPath>`;
+
+function coffeeIcon(g) {
+  el('image', { href: 'coffee.webp', x: -46, y: -42, width: 92, height: 84, filter: 'url(#fShadow)' }, g);
+}
+function pretzelIcon(g) {
+  el('image', { href: 'pretzel.webp', x: -48, y: -42, width: 96, height: 83, filter: 'url(#fShadow)' }, g);
+}
+
+const icons = [];   // 돌아가는 동안에도 사진이 똑바로 서 있도록 반대로 돌립니다
+for (let i = 0; i < SEG; i++) {
+  const a0 = i * 45 - 22.5, a1 = a0 + 45;
+  const [x0, y0] = pt(R, a0), [x1, y1] = pt(R, a1);
+  el('path', { d: `M${C} ${C} L${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1} Z`, fill: i % 2 === 0 ? '#1f4d3a' : '#efe2c8' }, rotor);
+  const [ix, iy] = pt(120, i * 45);
+  const g = el('g', { transform: `translate(${ix} ${iy})` }, rotor);
+  icons.push([g, ix, iy]);
+  i % 2 === 0 ? pretzelIcon(g) : coffeeIcon(g);
+}
+// 가운데 로고
+el('circle', { cx: C, cy: C, r: 50, fill: '#f6ead2', filter: 'url(#fShadow)' });
+el('image', { href: 'tomntoms-logo.png', x: C - 44, y: C - 44, width: 88, height: 88, 'clip-path': 'url(#clipLogo)' });
+
+/* ---------- 소리 ---------- */
+let ctx = null;
+function audio() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+const soundOn = () => document.getElementById('soundOn').checked;
+
+// 돌아갈 때 '틱' 소리
+function tick() {
+  if (!soundOn()) return;
+  const a = audio(), o = a.createOscillator(), g = a.createGain(), now = a.currentTime;
+  o.type = 'square'; o.frequency.value = 1500;
+  g.gain.setValueAtTime(0.08, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+  o.connect(g).connect(a.destination); o.start(now); o.stop(now + 0.05);
+}
+
+// 암탉 소리: 같은 폴더에 hen.mp3가 있으면 그 파일을, 없으면 합성음을 냅니다.
+const henFile = new Audio('hen.mp3');
+let henFileOk = false;
+henFile.addEventListener('canplaythrough', () => { henFileOk = true; }, { once: true });
+henFile.preload = 'auto';
+
+function henNote(a, start, dur, f0, f1, vol) {
+  const o = a.createOscillator(), lp = a.createBiquadFilter(), bp = a.createBiquadFilter(), g = a.createGain();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(f0, start);
+  o.frequency.exponentialRampToValueAtTime(f1, start + dur);
+  const vib = a.createOscillator(), vg = a.createGain();         // 목 떨림
+  vib.frequency.value = 38; vg.gain.value = f0 * 0.04;
+  vib.connect(vg).connect(o.frequency);
+  bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 1.2;
+  lp.type = 'lowpass'; lp.frequency.value = 3200;
+  g.gain.setValueAtTime(0.0001, start);
+  g.gain.exponentialRampToValueAtTime(vol, start + 0.015);
+  g.gain.setValueAtTime(vol, start + dur * 0.6);
+  g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+  o.connect(bp).connect(lp).connect(g).connect(a.destination);
+  o.start(start); vib.start(start); o.stop(start + dur + 0.02); vib.stop(start + dur + 0.02);
+}
+function henSynth() {
+  const a = audio();
+  let s = a.currentTime + 0.05;
+  // "꼬 꼬 꼬 꼬 꼬댁~" 을 네 번 되풀이 (약 6초)
+  for (let r = 0; r < 4; r++) {
+    const n = 3 + (r % 2);
+    for (let k = 0; k < n; k++) { henNote(a, s, 0.09, 620, 470, 0.35); s += 0.17; }
+    henNote(a, s, 0.13, 700, 1150, 0.4); s += 0.14;               // 꼬-
+    henNote(a, s, 0.55, 1180, 780, 0.45); s += 0.85;              // 댁~
+  }
+  return (s - a.currentTime) * 1000;
+}
+function playHen() {
+  return new Promise(res => {
+    if (!soundOn()) return res();
+    if (henFileOk) {
+      henFile.currentTime = 0;
+      henFile.onended = () => res();
+      henFile.play().catch(() => setTimeout(res, henSynth()));
+    } else {
+      setTimeout(res, henSynth());
+    }
+  });
+}
+
+// 음성 안내: 한국어 음성을 기본 음높이·속도로 사용
+let koVoice = null;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices().filter(v => /ko/i.test(v.lang));
+  koVoice = vs.find(v => /heami|sunhi|yuna|female|여|google/i.test(v.name)) || vs[0] || null;
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+
+function say(text) {
+  if (!soundOn() || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ko-KR';
+  if (koVoice) u.voice = koVoice;
+  u.pitch = 1;      // 기본 음높이
+  u.rate = 1;
+  speechSynthesis.speak(u);
+}
+
+// 녹음 파일: 같은 폴더에 voice-coffee.mp3 / voice-pretzel.mp3 가 있으면 그 파일을 재생하고,
+// 없으면 위의 음성 합성으로 대신합니다.
+const voiceFiles = { coffee: new Audio('voice-coffee.mp3'), pretzel: new Audio('voice-pretzel.mp3') };
+const voiceOk = {};
+for (const k in voiceFiles) {
+  voiceFiles[k].preload = 'auto';
+  voiceFiles[k].addEventListener('canplaythrough', () => { voiceOk[k] = true; }, { once: true });
+}
+function announce(isPretzel) {
+  if (!soundOn()) return;
+  const k = isPretzel ? 'pretzel' : 'coffee';
+  const text = isPretzel ? '프레즐 세트 당첨!' : '커피 당첨!';
+  if (voiceOk[k]) {
+    voiceFiles[k].currentTime = 0;
+    voiceFiles[k].play().catch(() => say(text));
+  } else {
+    say(text);
+  }
+}
+
+/* ---------- 돌리기 ---------- */
+let rot = 0, spinning = false;
+const btn = document.getElementById('spinBtn'), resultEl = document.getElementById('result');
+
+btn.addEventListener('click', () => {
+  if (spinning) return;
+  spinning = true; btn.disabled = true; resultEl.textContent = '';
+  audio();
+  if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance('')); // 모바일 음성 준비
+
+  const isPretzel = Math.random() < 5 / 23;                 // 쿠폰 수량 비율(커피 18 : 프레즐 5)
+  const choices = [...Array(SEG).keys()].filter(i => (i % 2 === 0) === isPretzel);
+  const idx = choices[Math.floor(Math.random() * choices.length)];
+  const jitter = (Math.random() - 0.5) * 30;
+  const start = rot;
+  const target = start + 360 * 6 + ((((-idx * 45 - start) % 360) + 360) % 360) + jitter;
+  const dur = 5200, t0 = performance.now();
+  let lastSeg = Math.floor((start + 22.5) / 45);
+
+  function frame(now) {
+    const p = Math.min(1, (now - t0) / dur);
+    const e = 1 - Math.pow(1 - p, 4);
+    rot = start + (target - start) * e;
+    rotor.setAttribute('transform', `rotate(${rot} ${C} ${C})`);
+    icons.forEach(([g, x, y]) => g.setAttribute('transform', `translate(${x} ${y}) rotate(${-rot})`));
+    const seg = Math.floor((rot + 22.5) / 45);
+    if (seg !== lastSeg) { lastSeg = seg; tick(); }
+    if (p < 1) requestAnimationFrame(frame);
+    else finish(isPretzel);
+  }
+  requestAnimationFrame(frame);
+});
+
+async function finish(isPretzel) {
+  const name = isPretzel ? '프레즐 세트' : '커피';
+  resultEl.textContent = `${name} 당첨!`;
+  await playHen();
+  announce(isPretzel);
+  spinning = false; btn.disabled = false;
+}
+</script>
+</body>
+</html>
